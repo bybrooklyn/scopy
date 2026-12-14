@@ -1,0 +1,114 @@
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+      - run: go test ./...
+      - name: Build
+        run: |
+          mkdir dist
+          for t in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do
+            os=${t%/*}; arch=${t#*/}; ext=""
+            [ "$os" = windows ] && ext=.exe
+            CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath \
+              -ldflags "-s -w -X main.version=${GITHUB_REF_NAME#v}" \
+              -o "dist/scopy-$os-$arch$ext" .
+          done
+          cd dist && sha256sum scopy-* > checksums.txt && cat checksums.txt
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --generate-notes
+
+  # Run the real install lines, from this tag's scripts, against the release.
+  smoke-unix:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      GET: https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/get.sh
+      SCOPY_REPO: ${{ github.repository }}
+    steps:
+      - name: curl | sh -s -- --version
+        run: |
+          out=$(curl -fsSL "$GET" | sh -s -- --version)
+          echo "$out"
+          [ "$out" = "scopy ${GITHUB_REF_NAME#v}" ]
+      - name: Share a folder with --write --lan and fetch from it
+        run: |
+          share=$(mktemp -d); echo hello > "$share/a.txt"
+          curl -fsSL "$GET" | sh -s -- "$share" --write --lan --port 8765 --expire 40s > out.txt 2>&1 &
+          for i in $(seq 1 30); do curl -fs http://127.0.0.1:8765/healthz && break; sleep 1; done
+          key=$(grep -o 'key=[A-Za-z0-9_-]*' out.txt | head -1 | cut -d= -f2)
+          cat out.txt
+          grep -q "read and write" out.txt
+          [ "$(curl -fs -H "Authorization: Bearer $key" "http://127.0.0.1:8765/dl?path=a.txt")" = hello ]
+      - name: Second run reuses the cached binary
+        run: |
+          curl -fsSL "$GET" | sh -s -- --version 2>&1 | tee out2.txt
+          ! grep -q Downloading out2.txt
+
+  smoke-windows:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        shell: [powershell, pwsh] # Windows PowerShell 5.1 and PowerShell 7
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
+    env:
+      GET: https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/get.ps1
+      SCOPY_REPO: ${{ github.repository }}
+    steps:
+      - name: Scriptblock form with --version
+        run: |
+          $out = & ([scriptblock]::Create((irm $env:GET))) --version
+          $out
+          $want = "scopy $($env:GITHUB_REF_NAME.TrimStart('v'))"
+          if ("$out".Trim() -ne $want) { throw "got '$out', want '$want'" }
+      - name: Plain irm | iex reaches scopy (which needs a folder without a terminal)
+        run: |
+          $out = (irm $env:GET | iex) 2>&1 | Out-String
+          $out
+          if ($out -notmatch 'no folder given') { throw 'scopy did not run under irm | iex' }
+          $global:LASTEXITCODE = 0 # scopy exits 1 here on purpose; Actions would fail the step on it
+      - name: Share a folder with --write --lan and fetch from it
+        run: |
+          $share = New-Item -ItemType Directory -Force -Path (Join-Path $env:RUNNER_TEMP 'share')
+          Set-Content -NoNewline -Path (Join-Path $share 'a.txt') -Value 'hello'
+          $job = Start-Job -ScriptBlock {
+            param($url, $dir)
+            & ([scriptblock]::Create((irm $url))) $dir --write --lan --port 8765 --expire 60s
+          } -ArgumentList $env:GET, $share.FullName
+          $up = $false
+          for ($i = 0; $i -lt 40 -and -not $up; $i++) {
+            try { $up = (Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8765/healthz).StatusCode -eq 200 } catch { Start-Sleep 1 }
+          }
+          Start-Sleep 1
+          $out = Receive-Job $job | Out-String
+          $out
+          if (-not $up) { throw 'scopy never answered' }
+          if ($out -notmatch 'read and write') { throw '--write did not reach scopy' }
+          if ($out -notmatch [regex]::Escape($share.FullName)) { throw 'the folder did not reach scopy' }
+          $key = [regex]::Match($out, 'key=([A-Za-z0-9_-]+)').Groups[1].Value
+          $body = (Invoke-WebRequest -UseBasicParsing -Headers @{ Authorization = "Bearer $key" } 'http://127.0.0.1:8765/dl?path=a.txt').Content
+          if ($body -is [byte[]]) { $body = [Text.Encoding]::UTF8.GetString($body) }
+          if ($body -ne 'hello') { throw "download gave '$body'" }
+          Stop-Job $job

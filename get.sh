@@ -7,7 +7,7 @@
 #   curl -fsSL https://raw.githubusercontent.com/bybrooklyn/scopy/main/get.sh | sh
 #   curl -fsSL https://raw.githubusercontent.com/bybrooklyn/scopy/main/get.sh | sh -s -- ~/Shared --write
 #
-# It keeps the program in ~/.cache/scopy and installs nothing else.
+# It keeps the program in its cache folder and installs nothing else.
 
 # Everything is inside main, so a download cut short runs nothing.
 main() {
@@ -32,7 +32,9 @@ main() {
 	sha256 /dev/null >/dev/null # fail now, not inside $(...), if there's no checksum tool
 	asset="scopy-$os-$arch"
 	base="https://github.com/$repo/releases/latest/download"
+	# The same folder scopy uses for cloudflared (Go's os.UserCacheDir).
 	dir="${XDG_CACHE_HOME:-$HOME/.cache}/scopy"
+	[ "$os" = darwin ] && dir="$HOME/Library/Caches/scopy"
 	bin="$dir/scopy"
 	mkdir -p "$dir"
 	sums="$dir/checksums.txt.$$"
