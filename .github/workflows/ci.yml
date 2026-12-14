@@ -25,3 +25,88 @@ jobs:
           for t in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do
             CGO_ENABLED=0 GOOS=${t%/*} GOARCH=${t#*/} go build -o /dev/null . || exit 1
           done
+
+  # The default mode, for real: a Cloudflare quick tunnel, with cloudflared
+  # downloaded by scopy itself (runners don't have it), a file fetched
+  # through the public URL, and cloudflared gone after scopy is killed.
+  # Cloudflare sometimes rate-limits shared runner IPs; that is reported as
+  # a warning, not a failure.
+  tunnel:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+      - run: go build -o scopy-test${{ runner.os == 'Windows' && '.exe' || '' }} .
+        shell: bash
+
+      - name: Tunnel (Linux, macOS)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          if command -v cloudflared; then echo "::notice::cloudflared already installed; the download path isn't exercised here"; fi
+          share=$(mktemp -d); echo hello > "$share/a.txt"
+          ./scopy-test "$share" > out.txt 2>&1 &
+          pid=$!
+          for i in $(seq 1 180); do grep -qE 'Link:|scopy:' out.txt && break; sleep 1; done
+          sed -E 's/key=[A-Za-z0-9_-]+/key=<k>/' out.txt
+          if grep -q "isn't handing out new quick tunnels" out.txt; then
+            echo "::warning::Cloudflare rate-limited this runner; tunnel test inconclusive"; kill $pid; exit 0
+          fi
+          link=$(grep -oE 'https://[a-z0-9-]+\.trycloudflare\.com/\?key=[A-Za-z0-9_-]+' out.txt | head -1)
+          [ -n "$link" ] || { echo "no link"; exit 1; }
+          host=${link%%/\?key=*}; key=${link##*key=}
+          body=""
+          for i in $(seq 1 20); do body=$(curl -fs --max-time 10 -H "Authorization: Bearer $key" "$host/dl?path=a.txt") && break; sleep 2; done
+          [ "$body" = hello ] || { echo "download through the tunnel gave '$body'"; exit 1; }
+          echo "fetched a.txt through $host"
+          pgrep -x cloudflared
+          # Linux: a hard kill must still take cloudflared down (Pdeathsig).
+          # macOS: a normal stop (SIGTERM) must.
+          if [ "$RUNNER_OS" = Linux ]; then kill -9 $pid; else kill -TERM $pid; fi
+          sleep 3
+          if pgrep -x cloudflared; then echo "cloudflared outlived scopy"; exit 1; fi
+          echo "cloudflared stopped with scopy"
+
+      - name: Tunnel (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (Get-Command cloudflared -ErrorAction SilentlyContinue) { Write-Output "::notice::cloudflared already installed; the download path isn't exercised here" }
+          $share = New-Item -ItemType Directory -Force -Path (Join-Path $env:RUNNER_TEMP 'share')
+          Set-Content -NoNewline -Path (Join-Path $share 'a.txt') -Value 'hello'
+          $p = Start-Process -FilePath .\scopy-test.exe -ArgumentList $share.FullName -RedirectStandardOutput out.txt -RedirectStandardError err.txt -PassThru -NoNewWindow
+          $o = ''
+          for ($i = 0; $i -lt 180; $i++) {
+            $o = (Get-Content out.txt, err.txt -Raw -ErrorAction SilentlyContinue) -join ''
+            if ($o -match 'Link:|scopy:') { break }
+            Start-Sleep 1
+          }
+          $o -replace 'key=[A-Za-z0-9_-]+', 'key=<k>'
+          if ($o -match "isn't handing out new quick tunnels") {
+            Write-Output "::warning::Cloudflare rate-limited this runner; tunnel test inconclusive"
+            Stop-Process -Id $p.Id -Force; exit 0
+          }
+          $m = [regex]::Match($o, '(https://[a-z0-9-]+\.trycloudflare\.com)/\?key=([A-Za-z0-9_-]+)')
+          if (-not $m.Success) { throw 'no link' }
+          $body = ''
+          for ($i = 0; $i -lt 20 -and $body -ne 'hello'; $i++) {
+            try {
+              $r = Invoke-WebRequest -UseBasicParsing -TimeoutSec 10 -Headers @{ Authorization = "Bearer $($m.Groups[2].Value)" } "$($m.Groups[1].Value)/dl?path=a.txt"
+              $body = $r.Content
+              if ($body -is [byte[]]) { $body = [Text.Encoding]::UTF8.GetString($body) }
+            } catch { Start-Sleep 2 }
+          }
+          if ($body -ne 'hello') { throw "download through the tunnel gave '$body'" }
+          "fetched a.txt through $($m.Groups[1].Value)"
+          Get-Process cloudflared | Format-Table Id, Path -AutoSize
+          # A hard kill must still take cloudflared down (the job object).
+          Stop-Process -Id $p.Id -Force
+          Start-Sleep 3
+          if (Get-Process cloudflared -ErrorAction SilentlyContinue) { throw 'cloudflared outlived scopy' }
+          'cloudflared stopped with scopy'
