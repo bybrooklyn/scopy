@@ -102,7 +102,7 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			SameSite: http.SameSiteLaxMode,
 		})
 		if r.URL.Path == "/" && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
-			s.logf("%-9s %s", "opened", s.clientIP(r))
+			s.logf("%-9s the link   (%s)", "opened", s.clientIP(r))
 			// Take the key out of the address bar.
 			http.Redirect(w, r, "/", http.StatusSeeOther)
 			return

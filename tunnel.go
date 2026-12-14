@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -57,24 +58,47 @@ func startTunnel(ctx context.Context, local string, say func(string)) (*tunnel, 
 		return nil, err
 	}
 	// An existing ~/.cloudflared/config.yml that names a tunnel makes
-	// cloudflared refuse a quick tunnel, so point it at an empty config.
-	cfg := filepath.Join(dir, "cloudflared-empty.yml")
-	if err := os.WriteFile(cfg, []byte("# Written by scopy so cloudflared ignores ~/.cloudflared/config.yml.\n"), 0o644); err != nil {
+	// cloudflared refuse a quick tunnel, so give it a config of our own.
+	// (It complains about an empty one, hence the setting.)
+	cfg := filepath.Join(dir, "cloudflared.yml")
+	if err := os.WriteFile(cfg, []byte("# Written by scopy so cloudflared ignores ~/.cloudflared/config.yml.\nno-autoupdate: true\n"), 0o644); err != nil {
 		return nil, err
 	}
 
-	cmd := exec.Command(bin, "tunnel", "--no-autoupdate", "--config", cfg, "--url", local)
+	// Cloudflare sometimes refuses new quick tunnels for a moment (HTTP 429).
+	for attempt := 1; ; attempt++ {
+		t, busy, err := runQuickTunnel(ctx, bin, cfg, local)
+		if err == nil || !busy || attempt == 4 {
+			if err == nil && !probe(ctx, t.URL+"/healthz", 20*time.Second) && ctx.Err() == nil {
+				say("(The link can take a few more seconds to start working.)")
+			}
+			return t, err
+		}
+		wait := time.Duration(attempt*5) * time.Second
+		say(fmt.Sprintf("Cloudflare is busy; trying again in %d seconds...", int(wait.Seconds())))
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(wait):
+		}
+	}
+}
+
+// runQuickTunnel starts cloudflared and waits until it has both a public
+// URL and a connection to Cloudflare. busy reports a refusal worth retrying.
+func runQuickTunnel(ctx context.Context, bin, cfg, local string) (t *tunnel, busy bool, err error) {
+	cmd := exec.Command(bin, "tunnel", "--config", cfg, "--url", local)
 	stderr, err := cmd.StderrPipe()
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	prepareChild(cmd)
 	if err := cmd.Start(); err != nil {
-		return nil, fmt.Errorf("starting cloudflared: %w", err)
+		return nil, false, fmt.Errorf("starting cloudflared: %w", err)
 	}
 	afterStart(cmd)
 
-	t := &tunnel{cmd: cmd, done: make(chan struct{})}
+	t = &tunnel{cmd: cmd, done: make(chan struct{})}
 	urlCh := make(chan string, 1)
 	readyCh := make(chan struct{}, 1)
 	var mu sync.Mutex
@@ -85,11 +109,13 @@ func startTunnel(ctx context.Context, local string, say func(string)) (*tunnel, 
 		gotURL, gotReady := false, false
 		for sc.Scan() {
 			line := sc.Text()
-			mu.Lock()
-			if tail = append(tail, line); len(tail) > 12 {
-				tail = tail[1:]
+			if !strings.Contains(line, "Thank you for trying") {
+				mu.Lock()
+				if tail = append(tail, line); len(tail) > 12 {
+					tail = tail[1:]
+				}
+				mu.Unlock()
 			}
-			mu.Unlock()
 			if !gotURL {
 				if u := reTunnelURL.FindString(line); u != "" {
 					urlCh <- u
@@ -106,15 +132,19 @@ func startTunnel(ctx context.Context, local string, say func(string)) (*tunnel, 
 		close(t.done)
 	}()
 
-	fail := func(msg string) (*tunnel, error) {
+	fail := func(msg string) (*tunnel, bool, error) {
 		t.Stop()
 		mu.Lock()
 		last := strings.Join(tail, "\n    ")
 		mu.Unlock()
+		busy := strings.Contains(last, "status 429") || strings.Contains(last, "Too Many Requests")
+		if busy {
+			msg = "Cloudflare isn't handing out new quick tunnels right now (too many requests); try again in a minute"
+		}
 		if last != "" {
 			msg += "\n  cloudflared said:\n    " + last
 		}
-		return nil, errors.New(msg)
+		return nil, busy, errors.New(msg)
 	}
 
 	timeout := time.NewTimer(60 * time.Second)
@@ -131,18 +161,28 @@ func startTunnel(ctx context.Context, local string, say func(string)) (*tunnel, 
 			return fail("the tunnel didn't start within a minute (is this computer online?)")
 		case <-ctx.Done():
 			t.Stop()
-			return nil, ctx.Err()
+			return nil, false, ctx.Err()
 		}
 	}
-	if !probe(ctx, t.URL+"/healthz", 20*time.Second) && ctx.Err() == nil {
-		say("(The link can take a few more seconds to start working.)")
-	}
-	return t, nil
+	return t, false, nil
 }
 
-// probe waits until url answers 200, for at most within.
+// probe waits until url answers 200, for at most within. It looks the
+// name up at 1.1.1.1 directly: asking this computer's resolver before
+// Cloudflare has published the name would get "not found" cached, and the
+// link would then fail on this computer for minutes.
 func probe(ctx context.Context, url string, within time.Duration) bool {
-	client := &http.Client{Timeout: 5 * time.Second}
+	resolver := &net.Resolver{
+		PreferGo: true,
+		Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
+			var d net.Dialer
+			return d.DialContext(ctx, network, "1.1.1.1:53")
+		},
+	}
+	tr := http.DefaultTransport.(*http.Transport).Clone()
+	tr.DialContext = (&net.Dialer{Timeout: 5 * time.Second, Resolver: resolver}).DialContext
+	tr.DisableKeepAlives = true
+	client := &http.Client{Timeout: 5 * time.Second, Transport: tr}
 	deadline := time.Now().Add(within)
 	for time.Now().Before(deadline) {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
