@@ -63,6 +63,8 @@ file, and a zip download for any folder. Pictures, video, audio, PDFs and
 text open in the browser. With `--write` they also get Upload files, Upload
 folder (or drag and drop), New folder, Rename and Delete. Large uploads are
 fine: they go up in 32 MB pieces and resume after a dropped connection.
+While a file is arriving it is stored as `name.scopy-part`, hidden from the
+page; if an upload is abandoned, scopy deletes that file when you stop sharing.
 
 ## How it stays inside the folder
 

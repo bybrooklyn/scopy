@@ -153,6 +153,7 @@ func run(args []string) error {
 	hs := &http.Server{Handler: s, ReadHeaderTimeout: 30 * time.Second}
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- hs.Serve(ln) }()
+	defer s.removeUnfinished() // runs after hs.Close
 	defer hs.Close()
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
@@ -204,7 +205,7 @@ func run(args []string) error {
 	}
 	fmt.Println()
 	if o.lan {
-		fmt.Println("  Only devices on this network can open it.")
+		fmt.Println("  Anyone who can reach this computer at one of these addresses, and has the link, can open it.")
 	} else {
 		fmt.Println("  Send this link. Anyone who has it can get in, so share it only with them.")
 	}

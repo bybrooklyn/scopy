@@ -364,6 +364,23 @@ func TestChunkedUpload(t *testing.T) {
 		t.Error("part file left behind")
 	}
 
+	// An upload that is started and abandoned is cleaned up on exit; a part
+	// file this run didn't make is left alone.
+	if w := up("abandoned.bin", 0, data[:40], ""); w.Code != 200 {
+		t.Fatalf("abandoned chunk: %d", w.Code)
+	}
+	must(t, os.WriteFile(filepath.Join(f.dir, "other.bin"+partSuffix), []byte("x"), 0o644))
+	f.srv.removeUnfinished()
+	if _, err := os.Stat(filepath.Join(f.dir, "abandoned.bin"+partSuffix)); err == nil {
+		t.Error("abandoned part file not removed")
+	}
+	if _, err := os.Stat(filepath.Join(f.dir, "other.bin"+partSuffix)); err != nil {
+		t.Error("removed a part file this run didn't make")
+	}
+	if _, err := os.Stat(filepath.Join(f.dir, "new", "dir", "file.bin")); err != nil {
+		t.Error("cleanup removed a finished upload")
+	}
+
 	// A final chunk that comes up short doesn't produce a file.
 	if w := up("short.bin", 0, data[:60], "&final=1"); w.Code != http.StatusConflict {
 		t.Errorf("short upload: %d %s", w.Code, w.Body)

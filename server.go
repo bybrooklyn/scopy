@@ -21,6 +21,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -46,6 +47,9 @@ type server struct {
 	trustCF bool   // trust CF-Connecting-IP (only behind the tunnel)
 	logf    func(format string, args ...any)
 	mux     *http.ServeMux
+
+	partsMu sync.Mutex
+	parts   map[string]bool // unfinished uploads this run started
 }
 
 func newServer(root *os.Root, name, token string, write, behindTunnel bool, logf func(string, ...any)) *server {
@@ -60,6 +64,7 @@ func newServer(root *os.Root, name, token string, write, behindTunnel bool, logf
 		trustCF: behindTunnel,
 		logf:    logf,
 		mux:     http.NewServeMux(),
+		parts:   map[string]bool{},
 	}
 	if s.logf == nil {
 		s.logf = func(string, ...any) {}
@@ -508,6 +513,9 @@ func (s *server) handleUpload(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		f, err = s.root.OpenFile(part, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
+		if err == nil {
+			s.trackPart(part, true)
+		}
 	} else {
 		f, err = s.root.OpenFile(part, os.O_WRONLY, 0)
 	}
@@ -566,8 +574,31 @@ func (s *server) handleUpload(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
+	s.trackPart(part, false)
 	s.logAction(r, "upload", fmt.Sprintf("%s (%s)", rel, humanSize(size)))
 	writeJSON(w, http.StatusOK, map[string]any{"size": got})
+}
+
+func (s *server) trackPart(part string, open bool) {
+	s.partsMu.Lock()
+	defer s.partsMu.Unlock()
+	if open {
+		s.parts[part] = true
+	} else {
+		delete(s.parts, part)
+	}
+}
+
+// removeUnfinished deletes the part files of uploads this run started but
+// never finished, so an abandoned upload doesn't leave junk in the folder.
+// Part files from anything else are left alone.
+func (s *server) removeUnfinished() {
+	s.partsMu.Lock()
+	defer s.partsMu.Unlock()
+	for part := range s.parts {
+		s.root.Remove(part)
+		delete(s.parts, part)
+	}
 }
 
 func (s *server) handleMkdir(w http.ResponseWriter, r *http.Request) {
