@@ -1,0 +1,502 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>scopy</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z' fill='%232563eb'/%3E%3C/svg%3E">
+<style>
+  :root {
+    --bg: #f5f6f8; --surface: #fff; --text: #1b2130; --muted: #667085; --line: #e4e7ec;
+    --hover: #f2f4f7; --accent: #2563eb; --accent-text: #fff; --accent-weak: #e7eefd;
+    --danger: #d92d20; --ok: #12924f; --shadow: 0 1px 2px rgba(16,24,40,.06), 0 1px 3px rgba(16,24,40,.08);
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0e1015; --surface: #161920; --text: #e6e8ee; --muted: #98a2b3; --line: #262a34;
+      --hover: #1d212a; --accent: #6b9bff; --accent-text: #0b1020; --accent-weak: #1b2741;
+      --danger: #f97066; --ok: #47cd89; --shadow: none;
+      color-scheme: dark;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body { font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); }
+  button, input { font: inherit; color: inherit; }
+  a { color: inherit; text-decoration: none; }
+  svg { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .wrap { max-width: 980px; margin: 0 auto; padding: 28px 20px 80px; }
+
+  header { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-bottom: 18px; }
+  header .title { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; }
+  header .title svg { width: 28px; height: 28px; color: var(--accent); fill: var(--accent-weak); }
+  h1 { font-size: 22px; font-weight: 650; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .badge { font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 999px; background: var(--hover); color: var(--muted); border: 1px solid var(--line); white-space: nowrap; }
+  .badge.edit { background: var(--accent-weak); color: var(--accent); border-color: transparent; }
+
+  .btn { display: inline-flex; align-items: center; gap: 7px; padding: 7px 13px; border-radius: 8px; border: 1px solid var(--line);
+         background: var(--surface); cursor: pointer; font-weight: 550; font-size: 14px; white-space: nowrap; box-shadow: var(--shadow); }
+  .btn:hover { background: var(--hover); }
+  .btn.primary { background: var(--accent); color: var(--accent-text); border-color: transparent; }
+  .btn.primary:hover { filter: brightness(1.07); }
+  .btn.danger { background: var(--danger); color: #fff; border-color: transparent; }
+  .btn:focus-visible, .icon:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  .bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+  .crumbs { display: flex; align-items: center; gap: 2px; flex-wrap: wrap; flex: 1; min-width: 0; font-size: 14px; }
+  .crumbs a { padding: 3px 7px; border-radius: 6px; color: var(--muted); max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .crumbs a:hover { background: var(--hover); color: var(--text); }
+  .crumbs a:last-child { color: var(--text); font-weight: 600; }
+  .crumbs .sep { color: var(--muted); opacity: .6; }
+  .tools { display: flex; gap: 8px; flex-wrap: wrap; }
+
+  .list { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; box-shadow: var(--shadow); }
+  .row { display: grid; grid-template-columns: minmax(0, 1fr) 90px 150px 112px; align-items: center; gap: 8px;
+         padding: 0 10px 0 14px; min-height: 46px; border-top: 1px solid var(--line); }
+  .row:first-child { border-top: 0; }
+  .row.head { min-height: 38px; font-size: 12.5px; color: var(--muted); font-weight: 600; background: var(--bg); }
+  .row.head button { background: none; border: 0; padding: 0; cursor: pointer; font-weight: inherit; text-align: left; display: inline-flex; gap: 3px; align-items: center; }
+  .row.head button:hover { color: var(--text); }
+  .row.head .r, .row .size { text-align: right; justify-content: flex-end; }
+  .row:not(.head):hover { background: var(--hover); }
+  .name { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 10px 0; }
+  .name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .name:hover span { text-decoration: underline; text-underline-offset: 3px; }
+  .name svg.folder { color: var(--accent); fill: var(--accent-weak); }
+  .name svg.file { color: var(--muted); }
+  .size, .date { color: var(--muted); font-size: 13.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .acts { display: flex; justify-content: flex-end; gap: 2px; }
+  .icon { display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: 7px; border: 0; background: none; color: var(--muted); cursor: pointer; }
+  .icon:hover { background: var(--line); color: var(--text); }
+  .icon.del:hover { color: var(--danger); }
+  .empty { padding: 48px 20px; text-align: center; color: var(--muted); }
+  .empty b { display: block; color: var(--text); font-weight: 600; margin-bottom: 4px; }
+
+  footer { margin-top: 18px; font-size: 12.5px; color: var(--muted); text-align: center; }
+
+  #drop { position: fixed; inset: 0; background: color-mix(in srgb, var(--accent) 14%, transparent); border: 3px dashed var(--accent);
+          display: grid; place-items: center; z-index: 20; pointer-events: none; }
+  #drop div { background: var(--surface); padding: 16px 22px; border-radius: 12px; font-weight: 600; box-shadow: 0 8px 30px rgba(0,0,0,.18); }
+
+  #tray { position: fixed; right: 16px; bottom: 16px; width: min(380px, calc(100vw - 32px)); background: var(--surface); border: 1px solid var(--line);
+          border-radius: 12px; box-shadow: 0 12px 40px rgba(0,0,0,.18); z-index: 15; overflow: hidden; }
+  #tray .top { display: flex; align-items: center; justify-content: space-between; padding: 10px 10px 10px 14px; font-weight: 600; font-size: 14px; border-bottom: 1px solid var(--line); }
+  #tray .items { max-height: 260px; overflow: auto; }
+  .up { padding: 9px 14px; border-top: 1px solid var(--line); font-size: 13px; }
+  .up:first-child { border-top: 0; }
+  .up .l { display: flex; justify-content: space-between; gap: 10px; }
+  .up .n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .up .s { color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .up .s.err { color: var(--danger); } .up .s.ok { color: var(--ok); }
+  .track { height: 4px; background: var(--line); border-radius: 4px; margin-top: 6px; overflow: hidden; }
+  .track div { height: 100%; width: 0; background: var(--accent); transition: width .2s; }
+
+  dialog { border: 1px solid var(--line); border-radius: 14px; padding: 0; background: var(--surface); color: var(--text); width: min(420px, calc(100vw - 32px)); box-shadow: 0 20px 60px rgba(0,0,0,.25); }
+  dialog::backdrop { background: rgba(10,12,18,.45); }
+  dialog form { padding: 20px; }
+  dialog h2 { margin: 0 0 6px; font-size: 17px; }
+  dialog p { margin: 0 0 14px; color: var(--muted); overflow-wrap: anywhere; }
+  dialog input[type=text] { width: 100%; padding: 9px 11px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); margin-bottom: 14px; }
+  dialog input[type=text]:focus { outline: 2px solid var(--accent); border-color: transparent; }
+  dialog label { display: flex; gap: 8px; align-items: center; font-size: 14px; color: var(--muted); margin-bottom: 14px; }
+  dialog .btns { display: flex; justify-content: flex-end; gap: 8px; }
+
+  #toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--text); color: var(--bg); padding: 10px 16px;
+           border-radius: 10px; font-size: 14px; z-index: 30; max-width: calc(100vw - 32px); box-shadow: 0 8px 30px rgba(0,0,0,.25); }
+  .gone { max-width: 30em; margin: 18vh auto; text-align: center; padding: 0 20px; }
+  .gone h1 { white-space: normal; margin-bottom: 8px; }
+  .gone p { color: var(--muted); }
+  [hidden] { display: none !important; }
+
+  @media (max-width: 640px) {
+    .wrap { padding: 18px 12px 80px; }
+    .row { grid-template-columns: minmax(0, 1fr) 70px 76px; padding-left: 12px; }
+    .row .date, .row.head .date { display: none; }
+    .btn span.lbl { display: none; }
+    .btn { padding: 8px 10px; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap" id="app">
+  <header>
+    <div class="title">
+      <svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+      <h1 id="name">&nbsp;</h1>
+      <span class="badge" id="badge" hidden></span>
+    </div>
+    <a class="btn" id="zipAll" href="#" title="Download this folder as a zip file">
+      <svg viewBox="0 0 24 24"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg><span class="lbl">Download all</span>
+    </a>
+  </header>
+
+  <div class="bar">
+    <nav class="crumbs" id="crumbs" aria-label="Folder path"></nav>
+    <div class="tools" id="tools" hidden>
+      <button class="btn" id="newFolder"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM12 10.5v5M9.5 13h5"/></svg><span class="lbl">New folder</span></button>
+      <button class="btn" id="upFolder"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM12 16v-5M9.5 13.5 12 11l2.5 2.5"/></svg><span class="lbl">Upload folder</span></button>
+      <button class="btn primary" id="upFiles"><svg viewBox="0 0 24 24"><path d="M12 20V9M7 13.5l5-5 5 5M5 4h14"/></svg><span class="lbl">Upload files</span></button>
+    </div>
+  </div>
+
+  <div class="list" id="list" role="table"></div>
+  <footer id="foot"></footer>
+</div>
+
+<input type="file" id="pickFiles" multiple hidden>
+<input type="file" id="pickFolder" webkitdirectory multiple hidden>
+<div id="drop" hidden><div id="dropText">Drop to upload</div></div>
+<div id="tray" hidden><div class="top"><span id="trayTitle"></span><button class="icon" id="trayClose" title="Close" hidden><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div><div class="items" id="trayItems"></div></div>
+<div id="toast" hidden></div>
+<dialog id="dlg"><form method="dialog">
+  <h2 id="dlgTitle"></h2><p id="dlgText"></p>
+  <input type="text" id="dlgInput" autocomplete="off" spellcheck="false">
+  <label id="dlgCheckRow"><input type="checkbox" id="dlgCheck"> <span id="dlgCheckText"></span></label>
+  <div class="btns"><button class="btn" value="cancel" id="dlgCancel">Cancel</button><button class="btn primary" value="ok" id="dlgOk">OK</button></div>
+</form></dialog>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const CHUNK = 32 * 1024 * 1024; // Cloudflare refuses request bodies over 100 MB
+const ICON = {
+  folder: '<svg class="folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>',
+  file: '<svg class="file" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5"/></svg>',
+  down: '<svg viewBox="0 0 24 24"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg>',
+  edit: '<svg viewBox="0 0 24 24"><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z"/></svg>',
+  del: '<svg viewBox="0 0 24 24"><path d="M4 7h16M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13M10 11v5M14 11v5"/></svg>',
+  sort: d => `<svg viewBox="0 0 24 24" style="width:13px;height:13px"><path d="${d > 0 ? 'M7 10l5 5 5-5' : 'M7 14l5-5 5 5'}"/></svg>`,
+};
+const state = { info: null, path: ".", entries: [], sort: { key: "name", dir: 1 }, gone: false };
+
+// ---------- paths and requests ----------
+const join = (a, b) => a === "." ? b : a + "/" + b;
+const parentOf = p => p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : ".";
+const qs = o => new URLSearchParams(o).toString();
+const hrefFor = p => "#/" + (p === "." ? "" : p.split("/").map(encodeURIComponent).join("/"));
+function pathFromHash() {
+  const parts = location.hash.replace(/^#\/?/, "").split("/").filter(Boolean).map(s => { try { return decodeURIComponent(s); } catch { return s; } });
+  return parts.length ? parts.join("/") : ".";
+}
+
+async function api(method, url) {
+  const r = await fetch(url, { method, headers: method === "GET" ? {} : { "X-Scopy": "1" } });
+  if (r.status === 401) { showGone(); throw Object.assign(new Error("gone"), { gone: true }); }
+  let body = null;
+  try { body = await r.json(); } catch {}
+  if (!r.ok) throw Object.assign(new Error(body && body.error || r.statusText), { status: r.status });
+  return body;
+}
+
+// ---------- formatting ----------
+function fmtSize(n) {
+  if (n < 1024) return n + " B";
+  const u = ["KB", "MB", "GB", "TB"]; let i = -1;
+  do { n /= 1024; i++; } while (n >= 1024 && i < u.length - 1);
+  return (n < 10 ? n.toFixed(1) : Math.round(n)) + " " + u[i];
+}
+const dfToday = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+const dfYear = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
+const dfOld = new Intl.DateTimeFormat(undefined, { year: "numeric", month: "short", day: "numeric" });
+const dfFull = new Intl.DateTimeFormat(undefined, { dateStyle: "full", timeStyle: "short" });
+function fmtDate(ms) {
+  const d = new Date(ms), now = new Date();
+  if (d.toDateString() === now.toDateString()) return "Today " + dfToday.format(d);
+  return (d.getFullYear() === now.getFullYear() ? dfYear : dfOld).format(d);
+}
+
+// ---------- UI helpers ----------
+function el(tag, props = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k === "html") e.innerHTML = v; // only ever our own icon markup
+    else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else if (v !== undefined && v !== null && v !== false) e.setAttribute(k, v === true ? "" : v);
+  }
+  for (const c of kids) if (c != null) e.append(c);
+  return e;
+}
+let toastTimer;
+function toast(msg) {
+  const t = $("toast"); t.textContent = msg; t.hidden = false;
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.hidden = true, 4500);
+}
+function showGone() {
+  if (state.gone) return;
+  state.gone = true;
+  $("tray").hidden = true;
+  $("app").replaceChildren(el("div", { class: "gone" },
+    el("h1", {}, "Sharing has stopped"),
+    el("p", {}, "The person who shared this folder has stopped sharing it, or this link has changed. Ask them for a new link.")));
+}
+
+// A small promise-based dialog. Resolves to { ok, value, checked }.
+function ask({ title, text = "", value = null, ok = "OK", cancel = "Cancel", danger = false, check = null, select = null }) {
+  return new Promise(resolve => {
+    const d = $("dlg"), input = $("dlgInput");
+    $("dlgTitle").textContent = title;
+    $("dlgText").textContent = text; $("dlgText").hidden = !text;
+    input.hidden = value === null; input.value = value ?? "";
+    $("dlgCheckRow").hidden = !check; $("dlgCheck").checked = false; $("dlgCheckText").textContent = check || "";
+    $("dlgOk").textContent = ok; $("dlgCancel").textContent = cancel; $("dlgOk").className = "btn " + (danger ? "danger" : "primary");
+    d.returnValue = "";
+    d.onclose = () => resolve({ ok: d.returnValue === "ok", value: input.value.trim(), checked: $("dlgCheck").checked });
+    d.showModal();
+    if (value !== null) { input.focus(); input.setSelectionRange(0, select ?? value.length); }
+    else $("dlgOk").focus();
+  });
+}
+function badName(n) {
+  if (!n || n === "." || n === ".." || /[\/\\]/.test(n)) return "Names can't be empty or contain / or \\.";
+  return "";
+}
+
+// ---------- listing ----------
+async function load() {
+  if (state.gone) return;
+  const p = pathFromHash();
+  try {
+    const res = await api("GET", "/api/list?" + qs({ path: p }));
+    state.path = res.path; state.entries = res.entries;
+    render();
+  } catch (e) {
+    if (e.gone) return;
+    if (p !== ".") { toast(e.status === 404 ? "That folder isn't there anymore." : e.message); location.hash = hrefFor(parentOf(p)); }
+    else toast("Couldn't load the folder: " + e.message);
+  }
+}
+
+function sorted() {
+  const { key, dir } = state.sort;
+  const byName = (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" });
+  return [...state.entries].sort((a, b) => {
+    if (a.dir !== b.dir) return a.dir ? -1 : 1;
+    let c = key === "size" ? a.size - b.size : key === "mtime" ? a.mtime - b.mtime : 0;
+    return (c || byName(a, b)) * dir;
+  });
+}
+
+function render() {
+  const info = state.info, p = state.path, write = info.write;
+  document.title = (p === "." ? info.name : p.split("/").pop()) + " - scopy";
+  $("zipAll").href = "/zip?" + qs({ path: p });
+  $("zipAll").querySelector(".lbl").textContent = p === "." ? "Download all" : "Download folder";
+
+  const crumbs = [el("a", { href: hrefFor(".") }, info.name)];
+  let acc = ".";
+  if (p !== ".") for (const seg of p.split("/")) {
+    acc = join(acc, seg);
+    crumbs.push(el("span", { class: "sep" }, "/"), el("a", { href: hrefFor(acc) }, seg));
+  }
+  $("crumbs").replaceChildren(...crumbs);
+
+  const head = el("div", { class: "row head", role: "row" });
+  for (const [key, label, cls] of [["name", "Name", ""], ["size", "Size", "r"], ["mtime", "Modified", "date"]]) {
+    const on = state.sort.key === key;
+    head.append(el("div", { class: cls, role: "columnheader" },
+      el("button", { onclick: () => { state.sort = { key, dir: on ? -state.sort.dir : (key === "name" ? 1 : -1) }; render(); } , html: label + (on ? ICON.sort(state.sort.dir) : "") })));
+  }
+  head.append(el("div"));
+  const rows = [head];
+
+  for (const e of sorted()) {
+    const full = join(p, e.name);
+    const link = e.dir
+      ? el("a", { class: "name", href: hrefFor(full) })
+      : el("a", { class: "name", href: "/dl?" + qs({ path: full, inline: 1 }), target: "_blank", rel: "noopener" });
+    link.innerHTML = e.dir ? ICON.folder : ICON.file;
+    link.append(el("span", {}, e.name));
+    const acts = el("div", { class: "acts" },
+      el("a", { class: "icon", href: e.dir ? "/zip?" + qs({ path: full }) : "/dl?" + qs({ path: full }),
+                title: e.dir ? "Download as zip" : "Download", "aria-label": "Download " + e.name, html: ICON.down }));
+    if (write) acts.append(
+      el("button", { class: "icon", title: "Rename", "aria-label": "Rename " + e.name, html: ICON.edit, onclick: () => rename(e) }),
+      el("button", { class: "icon del", title: "Delete", "aria-label": "Delete " + e.name, html: ICON.del, onclick: () => remove(e) }));
+    rows.push(el("div", { class: "row", role: "row" }, link,
+      el("div", { class: "size" }, e.dir ? "" : fmtSize(e.size)),
+      el("div", { class: "date", title: dfFull.format(new Date(e.mtime)) }, fmtDate(e.mtime)),
+      acts));
+  }
+  if (!state.entries.length) rows.push(el("div", { class: "empty" }, el("b", {}, "This folder is empty"),
+    write ? "Drop files here, or use Upload files." : ""));
+  $("list").replaceChildren(...rows);
+
+  const files = state.entries.filter(e => !e.dir), dirs = state.entries.length - files.length;
+  const total = files.reduce((s, e) => s + e.size, 0);
+  $("foot").textContent = [dirs ? dirs + (dirs === 1 ? " folder" : " folders") : "", files.length ? files.length + (files.length === 1 ? " file" : " files") + ", " + fmtSize(total) : ""]
+    .filter(Boolean).join(" · ") + (state.entries.length ? " · " : "") + "Shared with scopy";
+}
+
+// ---------- changes ----------
+async function newFolder() {
+  const r = await ask({ title: "New folder", value: "", ok: "Create" });
+  if (!r.ok) return;
+  const bad = badName(r.value); if (bad) return toast(bad);
+  try { await api("POST", "/api/mkdir?" + qs({ path: join(state.path, r.value) })); load(); }
+  catch (e) { if (!e.gone) toast(e.status === 409 ? `"${r.value}" already exists.` : e.message); }
+}
+async function rename(e) {
+  const dot = e.dir ? -1 : e.name.lastIndexOf(".");
+  const r = await ask({ title: "Rename", value: e.name, ok: "Rename", select: dot > 0 ? dot : e.name.length });
+  if (!r.ok || r.value === e.name) return;
+  const bad = badName(r.value); if (bad) return toast(bad);
+  try { await api("POST", "/api/rename?" + qs({ from: join(state.path, e.name), to: join(state.path, r.value) })); load(); }
+  catch (err) { if (!err.gone) toast(err.status === 409 ? `"${r.value}" already exists.` : err.message); }
+}
+async function remove(e) {
+  const r = await ask({ title: e.dir ? "Delete folder?" : "Delete file?", ok: "Delete", danger: true,
+    text: e.dir ? `"${e.name}" and everything in it will be deleted from the shared computer.` : `"${e.name}" will be deleted from the shared computer.` });
+  if (!r.ok) return;
+  try { await api("DELETE", "/api/delete?" + qs({ path: join(state.path, e.name) })); load(); }
+  catch (err) { if (!err.gone) toast(err.message); }
+}
+
+// ---------- uploads ----------
+const queue = [];
+let running = false, doneCount = 0, totalCount = 0, conflict = null; // conflict: remembered "replace"/"skip"
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+function enqueue(items) {
+  if (!items.length) return;
+  if (!running) { doneCount = 0; totalCount = 0; conflict = null; $("trayItems").replaceChildren(); }
+  for (const it of items) {
+    const bar = el("div"), status = el("span", { class: "s" }, "Waiting");
+    $("trayItems").append(el("div", { class: "up" }, el("div", { class: "l" }, el("span", { class: "n", title: it.dest }, it.dest), status), el("div", { class: "track" }, bar)));
+    it.ui = { bar, status };
+    queue.push(it);
+  }
+  totalCount += items.length;
+  $("tray").hidden = false; $("trayClose").hidden = true;
+  updateTray();
+  if (!running) runQueue();
+}
+function updateTray() {
+  $("trayTitle").textContent = running || doneCount < totalCount ? `Uploading ${Math.min(doneCount + 1, totalCount)} of ${totalCount}` : `Uploaded ${totalCount === 1 ? "1 file" : totalCount + " files"}`;
+}
+async function runQueue() {
+  running = true;
+  let lastRefresh = 0;
+  while (queue.length && !state.gone) {
+    const it = queue.shift();
+    try { await uploadOne(it); }
+    catch (e) { it.ui.status.textContent = e.message; it.ui.status.className = "s err"; }
+    doneCount++; updateTray();
+    if (Date.now() - lastRefresh > 1500) { lastRefresh = Date.now(); load(); }
+  }
+  running = false; updateTray(); $("trayClose").hidden = false; load();
+}
+function put(url, blob, onProgress) {
+  return new Promise((resolve, reject) => {
+    const x = new XMLHttpRequest();
+    x.open("PUT", url);
+    x.setRequestHeader("X-Scopy", "1");
+    x.upload.onprogress = e => onProgress(e.loaded);
+    x.onload = () => resolve(x);
+    x.onerror = x.onabort = x.ontimeout = () => reject(new Error("network"));
+    x.send(blob);
+  });
+}
+async function uploadOne(it) {
+  const { file, dest, ui } = it, size = file.size;
+  const show = n => { ui.bar.style.width = (size ? n / size * 100 : 100) + "%"; ui.status.textContent = size ? Math.floor(n / size * 100) + "%" : ""; };
+  let offset = 0, overwrite = false, retries = 0;
+  show(0);
+  for (;;) {
+    const end = Math.min(offset + CHUNK, size), final = end === size;
+    const params = { path: dest, offset, size };
+    if (final) params.final = 1;
+    if (overwrite) params.overwrite = 1;
+    let x;
+    try { x = await put("/api/upload?" + qs(params), file.slice(offset, end), n => show(offset + n)); }
+    catch {
+      if (++retries > 6) throw new Error("Connection lost");
+      ui.status.textContent = "Retrying..."; await sleep(1000 * retries); continue;
+    }
+    if (x.status === 401) { showGone(); throw new Error("Sharing stopped"); }
+    let body = {};
+    try { body = JSON.parse(x.responseText); } catch {}
+    if (x.status === 409 && body.error === "exists") {
+      if (overwrite) throw new Error("A folder has that name");
+      let choice = conflict;
+      if (!choice) {
+        const r = await ask({ title: "Replace file?", text: `"${dest}" already exists in the shared folder.`, ok: "Replace", cancel: "Skip", danger: true, check: queue.length ? "Do the same for the rest" : null });
+        choice = r.ok ? "replace" : "skip";
+        if (r.checked) conflict = choice;
+      }
+      if (choice === "skip") { ui.status.textContent = "Skipped"; ui.bar.style.width = "0"; return; }
+      overwrite = true; offset = 0; continue;
+    }
+    if (x.status === 409 && body.error === "offset" && typeof body.size === "number" && body.size <= size) {
+      // The server has a different amount than we thought; carry on from there.
+      if (++retries > 6) throw new Error("Upload kept failing");
+      offset = body.size; continue;
+    }
+    if (x.status < 200 || x.status >= 300) throw new Error(body.error || "Failed (" + x.status + ")");
+    retries = 0; offset = end; show(offset);
+    if (final) { ui.status.textContent = "Done"; ui.status.className = "s ok"; return; }
+  }
+}
+
+async function collectDropped(dt) {
+  const base = state.path, out = [];
+  // webkitGetAsEntry only works during the drop event, so grab entries first.
+  const entries = [...dt.items].filter(i => i.kind === "file").map(i => i.webkitGetAsEntry && i.webkitGetAsEntry()).filter(Boolean);
+  if (!entries.length) { for (const f of dt.files) out.push({ file: f, dest: join(base, f.name) }); return out; }
+  async function walk(entry, prefix) {
+    if (entry.isFile) {
+      const f = await new Promise((res, rej) => entry.file(res, rej));
+      out.push({ file: f, dest: join(base, prefix + f.name) });
+    } else if (entry.isDirectory) {
+      const reader = entry.createReader();
+      for (;;) {
+        const batch = await new Promise((res, rej) => reader.readEntries(res, rej));
+        if (!batch.length) break;
+        for (const c of batch) await walk(c, prefix + entry.name + "/");
+      }
+    }
+  }
+  for (const en of entries) await walk(en, "");
+  return out;
+}
+
+function setupWrite() {
+  $("tools").hidden = false;
+  $("newFolder").onclick = newFolder;
+  $("upFiles").onclick = () => $("pickFiles").click();
+  $("upFolder").onclick = () => $("pickFolder").click();
+  for (const id of ["pickFiles", "pickFolder"]) $(id).onchange = e => {
+    const base = state.path;
+    enqueue([...e.target.files].map(f => ({ file: f, dest: join(base, f.webkitRelativePath || f.name) })));
+    e.target.value = "";
+  };
+  $("trayClose").onclick = () => { $("tray").hidden = true; };
+  let depth = 0;
+  const hasFiles = e => [...(e.dataTransfer && e.dataTransfer.types || [])].includes("Files");
+  addEventListener("dragenter", e => { if (!hasFiles(e) || state.gone) return; e.preventDefault(); depth++;
+    $("dropText").textContent = "Drop to upload to " + (state.path === "." ? state.info.name : state.path.split("/").pop()); $("drop").hidden = false; });
+  addEventListener("dragleave", e => { if (!hasFiles(e)) return; if (--depth <= 0) { depth = 0; $("drop").hidden = true; } });
+  addEventListener("dragover", e => { if (hasFiles(e)) e.preventDefault(); });
+  addEventListener("drop", async e => {
+    if (!hasFiles(e)) return;
+    e.preventDefault(); depth = 0; $("drop").hidden = true;
+    try { enqueue(await collectDropped(e.dataTransfer)); } catch (err) { toast("Couldn't read what was dropped: " + err.message); }
+  });
+}
+
+// ---------- start ----------
+(async () => {
+  try { state.info = await api("GET", "/api/info"); }
+  catch (e) { if (!e.gone) toast("Couldn't reach the shared computer."); return; }
+  $("name").textContent = state.info.name;
+  const b = $("badge"); b.hidden = false;
+  b.textContent = state.info.write ? "Can edit" : "View only";
+  if (state.info.write) { b.className = "badge edit"; setupWrite(); }
+  addEventListener("hashchange", load);
+  addEventListener("beforeunload", e => { if (running) e.preventDefault(); });
+  load();
+})();
+</script>
+</body>
+</html>
